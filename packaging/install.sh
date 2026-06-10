@@ -12,7 +12,7 @@ install -Dm644 packaging/pixies.desktop \
     "$HOME/.local/share/applications/pixies.desktop"
 install -Dm644 packaging/pixies-overlay.desktop \
     "$HOME/.local/share/applications/pixies-overlay.desktop"
-install -Dm644 assets/pixies.svg \
+install -Dm644 packaging/pixies.svg \
     "$HOME/.local/share/icons/hicolor/scalable/apps/pixies.svg"
 
 # KWin rule for the overlay class (window shown over a live selection):

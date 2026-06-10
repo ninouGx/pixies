@@ -115,6 +115,27 @@ fn request_payload(text: &str) -> serde_json::Value {
     })
 }
 
+/// Canned correction for offline UI testing (`PIXIES_MOCK=1`).
+pub fn mock_correction() -> Correction {
+    Correction {
+        corrected_text: "Hey François,\nHow are you doing?\nIf not, could you get back to me ASAP?"
+            .to_owned(),
+        faults: vec![
+            Fault {
+                original: "francois".to_owned(),
+                corrected: "François".to_owned(),
+                explanation: "Proper nouns must be capitalized.".to_owned(),
+            },
+            Fault {
+                original: "doing ?".to_owned(),
+                corrected: "doing?".to_owned(),
+                explanation: "In English typography, there is no space before a question mark."
+                    .to_owned(),
+            },
+        ],
+    }
+}
+
 fn parse_correction(raw: &str) -> Result<Correction> {
     serde_json::from_str(raw).context("invalid correction JSON")
 }

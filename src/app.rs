@@ -59,6 +59,14 @@ impl PixiesApp {
             resize_done: false,
             resize_attempts: 0,
         };
+        // Offline UI testing: skip config and network, show a canned result.
+        if std::env::var_os("PIXIES_MOCK").is_some() {
+            app.phase = Phase::Ready {
+                correction: gemini::mock_correction(),
+                copied: false,
+            };
+            return app;
+        }
         app.reload_config();
         if app.config.is_some() && !app.input.trim().is_empty() {
             app.start_request(&cc.egui_ctx);
@@ -285,7 +293,8 @@ fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, m
                             .color(ORIGINAL_COLOR)
                             .strikethrough(),
                     );
-                    ui.label("→");
+                    // U+2192 arrow is missing from egui's bundled fonts; ➡ is covered.
+                    ui.label("➡");
                     ui.label(
                         RichText::new(format!("« {} »", fault.corrected))
                             .color(CORRECTED_COLOR)

@@ -1,0 +1,154 @@
+use anyhow::{Context, Result, anyhow};
+use serde::Deserialize;
+
+const SYSTEM_PROMPT: &str = "\
+You are a meticulous proofreader. Correct only genuine errors in the user's text: \
+spelling, grammar, conjugation, punctuation and typography. Preserve the author's \
+style, tone, wording, formatting and line breaks — never rewrite or rephrase beyond \
+what is strictly needed to fix an error.
+
+Return:
+- corrected_text: the full text with every correction applied.
+- faults: one entry per error, each with the original fragment, the corrected \
+fragment, and a short pedagogical explanation of the rule being applied.
+
+Language rule for explanations:
+- Text written in French: explain in French.
+- Text written in English: explain in English.
+- Text written in any other language: explain in French, never in the text's language.
+
+If the text contains no errors, return it unchanged with an empty faults list.";
+
+#[derive(Debug, Deserialize)]
+pub struct Correction {
+    pub corrected_text: String,
+    pub faults: Vec<Fault>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Fault {
+    pub original: String,
+    pub corrected: String,
+    pub explanation: String,
+}
+
+#[derive(Deserialize)]
+struct GenerateResponse {
+    candidates: Vec<Candidate>,
+}
+
+#[derive(Deserialize)]
+struct Candidate {
+    content: CandidateContent,
+}
+
+#[derive(Deserialize)]
+struct CandidateContent {
+    parts: Vec<Part>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+    text: String,
+}
+
+/// Asks Gemini to proofread `text` and returns the structured correction.
+pub fn correct_text(api_key: &str, model: &str, text: &str) -> Result<Correction> {
+    let url =
+        format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
+    let payload = request_payload(text);
+
+    let mut response = ureq::post(&url)
+        .header("x-goog-api-key", api_key)
+        .send_json(&payload)
+        .map_err(friendly_error)?;
+    let body: GenerateResponse = response
+        .body_mut()
+        .read_json()
+        .context("réponse Gemini illisible")?;
+
+    let raw = body
+        .candidates
+        .first()
+        .and_then(|candidate| candidate.content.parts.first())
+        .map(|part| part.text.as_str())
+        .ok_or_else(|| anyhow!("réponse Gemini vide"))?;
+    parse_correction(raw)
+}
+
+fn request_payload(text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "system_instruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
+        "contents": [{ "parts": [{ "text": text }] }],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": {
+                "type": "OBJECT",
+                "properties": {
+                    "corrected_text": { "type": "STRING" },
+                    "faults": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "original": { "type": "STRING" },
+                                "corrected": { "type": "STRING" },
+                                "explanation": { "type": "STRING" }
+                            },
+                            "required": ["original", "corrected", "explanation"]
+                        }
+                    }
+                },
+                "required": ["corrected_text", "faults"]
+            }
+        }
+    })
+}
+
+fn parse_correction(raw: &str) -> Result<Correction> {
+    serde_json::from_str(raw).context("JSON de correction invalide")
+}
+
+fn friendly_error(error: ureq::Error) -> anyhow::Error {
+    match error {
+        ureq::Error::StatusCode(401 | 403) => {
+            anyhow!("clé API refusée — vérifie config.toml (HTTP {error})")
+        }
+        ureq::Error::StatusCode(429) => {
+            anyhow!("quota Gemini atteint — réessaie dans une minute")
+        }
+        other => anyhow!("appel Gemini échoué : {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_correction;
+
+    #[test]
+    fn parses_structured_correction() {
+        let raw = r#"{
+            "corrected_text": "Je vous envoie les documents demandés.",
+            "faults": [
+                {
+                    "original": "les document demandés",
+                    "corrected": "les documents demandés",
+                    "explanation": "Accord du pluriel : « les » impose le -s."
+                }
+            ]
+        }"#;
+        let correction = parse_correction(raw).expect("valid payload");
+        assert_eq!(
+            correction.corrected_text,
+            "Je vous envoie les documents demandés."
+        );
+        assert_eq!(correction.faults.len(), 1);
+        assert_eq!(correction.faults[0].corrected, "les documents demandés");
+    }
+
+    #[test]
+    fn rejects_malformed_payload() {
+        assert!(parse_correction("not json").is_err());
+        assert!(parse_correction(r#"{"corrected_text": "ok"}"#).is_err());
+    }
+}

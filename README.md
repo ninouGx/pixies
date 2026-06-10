@@ -31,10 +31,17 @@ focused input area so you can paste your text right away.
 ## Installation
 
 ```sh
-cargo install --path .
+packaging/install.sh
 ```
 
-The binary lands in `~/.cargo/bin/pixies`.
+This installs the binary (`~/.cargo/bin/pixies`), the desktop entry and the
+fairy icon (used by KDE for the window/taskbar), and a KWin window rule that
+keeps the window **above others without stealing keyboard focus** — so after
+reading the corrections, `Ctrl+V` still goes straight to the app you were
+writing in. Note: since the window never grabs focus on its own, click it
+first if you want to use `Esc` to close it.
+
+Binary only: `cargo install --path .`
 
 ## Configuration
 
@@ -50,9 +57,6 @@ api_key = "your-api-key"
 
 System Settings → Shortcuts → Custom Shortcuts → Add a command:
 `~/.cargo/bin/pixies`, then assign e.g. `Meta+G`.
-
-Optional: to keep the window on top, add a KWin window rule on the `pixies`
-window class with "Keep above other windows".
 
 ## Wayland notes
 
@@ -74,3 +78,14 @@ window class with "Keep above other windows".
   endpoint.
 - Firefox addon (right-click in any text field) as a phase 2
 - Correction history
+
+## Development
+
+- `PIXIES_MOCK=1 pixies` shows a canned results screen (no config, no network)
+- `PIXIES_MOCK=1 scripts/sandbox-screenshot.sh /tmp/shot.png` runs the app in
+  a headless nested weston compositor and captures only that sandbox
+
+## Credits
+
+Fairy icon: [Noto Emoji](https://github.com/googlefonts/noto-emoji) (Google),
+OFL/Apache license.

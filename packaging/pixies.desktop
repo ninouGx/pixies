@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pixies
+Comment=Instant proofreading powered by Gemini
+Exec=pixies
+Icon=pixies
+Terminal=false
+Categories=Utility;
+StartupWMClass=pixies

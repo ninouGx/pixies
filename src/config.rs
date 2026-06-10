@@ -30,8 +30,8 @@ pub fn load() -> Result<Option<Config>> {
         return Ok(None);
     }
     let raw = std::fs::read_to_string(&path)
-        .with_context(|| format!("lecture impossible : {}", path.display()))?;
+        .with_context(|| format!("cannot read {}", path.display()))?;
     let config: Config =
-        toml::from_str(&raw).with_context(|| format!("TOML invalide : {}", path.display()))?;
+        toml::from_str(&raw).with_context(|| format!("invalid TOML: {}", path.display()))?;
     Ok(Some(config))
 }

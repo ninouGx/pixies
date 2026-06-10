@@ -66,7 +66,7 @@ pub fn correct_text(api_key: &str, model: &str, text: &str) -> Result<Correction
         .post(&url)
         .header("x-goog-api-key", api_key)
         .send_json(request_payload(text))
-        .context("appel Gemini échoué (réseau)")?;
+        .context("Gemini request failed (network)")?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         let body = response.body_mut().read_to_string().unwrap_or_default();
@@ -75,14 +75,14 @@ pub fn correct_text(api_key: &str, model: &str, text: &str) -> Result<Correction
     let body: GenerateResponse = response
         .body_mut()
         .read_json()
-        .context("réponse Gemini illisible")?;
+        .context("unreadable Gemini response")?;
 
     let raw = body
         .candidates
         .first()
         .and_then(|candidate| candidate.content.parts.first())
         .map(|part| part.text.as_str())
-        .ok_or_else(|| anyhow!("réponse Gemini vide"))?;
+        .ok_or_else(|| anyhow!("empty Gemini response"))?;
     parse_correction(raw)
 }
 
@@ -116,7 +116,7 @@ fn request_payload(text: &str) -> serde_json::Value {
 }
 
 fn parse_correction(raw: &str) -> Result<Correction> {
-    serde_json::from_str(raw).context("JSON de correction invalide")
+    serde_json::from_str(raw).context("invalid correction JSON")
 }
 
 fn friendly_http_error(status: u16, body: &str) -> anyhow::Error {
@@ -125,9 +125,9 @@ fn friendly_http_error(status: u16, body: &str) -> anyhow::Error {
         .and_then(|value| value["error"]["message"].as_str().map(ToOwned::to_owned))
         .unwrap_or_else(|| format!("HTTP {status}"));
     match status {
-        400 | 401 | 403 => anyhow!("clé API refusée — vérifie config.toml ({detail})"),
-        429 => anyhow!("quota Gemini atteint — réessaie dans une minute ({detail})"),
-        _ => anyhow!("erreur Gemini {status} : {detail}"),
+        400 | 401 | 403 => anyhow!("API key rejected — check config.toml ({detail})"),
+        429 => anyhow!("Gemini quota reached — try again in a minute ({detail})"),
+        _ => anyhow!("Gemini error {status}: {detail}"),
     }
 }
 
@@ -166,7 +166,7 @@ mod tests {
     fn surfaces_api_error_message() {
         let body = r#"{"error": {"code": 400, "message": "API key not valid."}}"#;
         let error = super::friendly_http_error(400, body).to_string();
-        assert!(error.contains("clé API refusée"));
+        assert!(error.contains("API key rejected"));
         assert!(error.contains("API key not valid."));
 
         let error = super::friendly_http_error(503, "not json").to_string();

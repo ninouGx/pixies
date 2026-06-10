@@ -24,13 +24,13 @@ pub fn copy_to_clipboard(text: &str) -> Result<()> {
     let mut child = Command::new("wl-copy")
         .stdin(Stdio::piped())
         .spawn()
-        .context("impossible de lancer wl-copy")?;
+        .context("failed to spawn wl-copy")?;
     child
         .stdin
         .take()
-        .context("stdin de wl-copy indisponible")?
+        .context("wl-copy stdin unavailable")?
         .write_all(text.as_bytes())
-        .context("écriture vers wl-copy échouée")?;
-    child.wait().context("wl-copy a échoué")?;
+        .context("failed to write to wl-copy")?;
+    child.wait().context("wl-copy failed")?;
     Ok(())
 }

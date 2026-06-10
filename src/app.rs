@@ -10,6 +10,10 @@ use crate::gemini::{self, Correction};
 const ORIGINAL_COLOR: Color32 = Color32::from_rgb(229, 115, 115);
 const CORRECTED_COLOR: Color32 = Color32::from_rgb(129, 199, 132);
 
+pub const WINDOW_WIDTH: f32 = 560.0;
+pub const LOADING_HEIGHT: f32 = 150.0;
+const MAX_HEIGHT: f32 = 760.0;
+
 enum Phase {
     /// No config file yet: show first-run instructions.
     MissingConfig {
@@ -36,6 +40,12 @@ pub struct PixiesApp {
     input: String,
     phase: Phase,
     pending: Option<Receiver<anyhow::Result<Correction>>>,
+    /// Phase the window is currently sized for. On the first frames the
+    /// compositor may override the requested size, so the request is
+    /// re-sent until it is observed applied (or attempts run out).
+    sized_for: Option<std::mem::Discriminant<Phase>>,
+    resize_done: bool,
+    resize_attempts: u8,
 }
 
 impl PixiesApp {
@@ -45,6 +55,9 @@ impl PixiesApp {
             input: selection.unwrap_or_default(),
             phase: Phase::Input,
             pending: None,
+            sized_for: None,
+            resize_done: false,
+            resize_attempts: 0,
         };
         app.reload_config();
         if app.config.is_some() && !app.input.trim().is_empty() {
@@ -108,7 +121,7 @@ impl PixiesApp {
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
-                self.phase = Phase::Failed("la requête s'est interrompue".to_owned());
+                self.phase = Phase::Failed("the request was interrupted".to_owned());
                 self.pending = None;
             }
         }
@@ -130,19 +143,50 @@ impl eframe::App for PixiesApp {
         self.poll_pending();
 
         let model = self.model_label().to_owned();
+        let mut desired_height = LOADING_HEIGHT;
         let action = match &mut self.phase {
-            Phase::MissingConfig { path } => show_missing_config(ui, path),
-            Phase::Input => show_input(ui, &mut self.input),
+            Phase::MissingConfig { path } => {
+                desired_height = 300.0;
+                show_missing_config(ui, path)
+            }
+            Phase::Input => {
+                desired_height = 360.0;
+                show_input(ui, &mut self.input)
+            }
             Phase::Loading => {
                 show_loading(ui);
                 None
             }
             Phase::Ready { correction, copied } => {
-                show_results(ui, correction, copied, &model);
+                desired_height = show_results(ui, correction, copied, &model);
                 None
             }
-            Phase::Failed(message) => show_failure(ui, message),
+            Phase::Failed(message) => {
+                desired_height = 260.0;
+                show_failure(ui, message)
+            }
         };
+
+        // Fit the window to the current phase's content, once per phase change.
+        let kind = std::mem::discriminant(&self.phase);
+        if self.sized_for != Some(kind) {
+            self.sized_for = Some(kind);
+            self.resize_done = false;
+            self.resize_attempts = 0;
+        }
+        if !self.resize_done {
+            let height = desired_height.clamp(LOADING_HEIGHT, MAX_HEIGHT);
+            if (ctx.content_rect().height() - height).abs() <= 1.0 || self.resize_attempts >= 30 {
+                self.resize_done = true;
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    WINDOW_WIDTH,
+                    height,
+                )));
+                self.resize_attempts += 1;
+                ctx.request_repaint();
+            }
+        }
 
         match action {
             Some(Action::Submit) => self.start_request(&ctx),
@@ -158,37 +202,41 @@ impl eframe::App for PixiesApp {
 }
 
 fn show_missing_config(ui: &mut egui::Ui, path: &str) -> Option<Action> {
-    ui.heading("🧚 Bienvenue dans Pixies");
+    ui.heading("✨ Welcome to Pixies");
     ui.add_space(8.0);
-    ui.label("Il manque une clé API Gemini (gratuite, sans carte bancaire) :");
+    ui.label("A Gemini API key is required (free, no credit card):");
     ui.add_space(4.0);
-    ui.label("1. Crée une clé ici :");
+    ui.label("1. Create a key here:");
     ui.hyperlink("https://aistudio.google.com/apikey");
     ui.add_space(4.0);
-    ui.label(format!("2. Crée le fichier {path} avec :"));
-    ui.code("api_key = \"ta-clé\"");
+    ui.label(format!("2. Create the file {path} with:"));
+    ui.code("api_key = \"your-key\"");
     ui.add_space(12.0);
-    ui.button("J'ai créé le fichier — recharger")
+    ui.button("File created — reload")
         .clicked()
         .then_some(Action::ReloadConfig)
 }
 
 fn show_input(ui: &mut egui::Ui, input: &mut String) -> Option<Action> {
-    ui.heading("🧚 Pixies");
+    ui.heading("✨ Pixies");
     ui.add_space(4.0);
-    ui.label("Aucun texte sélectionné — colle ou écris ton texte :");
+    ui.label("No text selected — paste or type your text:");
     ui.add_space(4.0);
     ScrollArea::vertical()
         .max_height(ui.available_height() - 40.0)
         .show(ui, |ui| {
-            ui.add(
+            let response = ui.add(
                 TextEdit::multiline(input)
                     .desired_rows(10)
                     .desired_width(f32::INFINITY),
             );
+            // Focus the text area on arrival so Ctrl+V works right away.
+            if ui.memory(|memory| memory.focused().is_none()) {
+                response.request_focus();
+            }
         });
     ui.add_space(8.0);
-    ui.add_enabled(!input.trim().is_empty(), egui::Button::new("✨ Corriger"))
+    ui.add_enabled(!input.trim().is_empty(), egui::Button::new("✨ Correct"))
         .clicked()
         .then_some(Action::Submit)
 }
@@ -197,37 +245,37 @@ fn show_loading(ui: &mut egui::Ui) {
     ui.centered_and_justified(|ui| {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Les fées relisent ton texte…");
+            ui.label("The fairies are proofreading your text…");
         });
     });
 }
 
 fn show_failure(ui: &mut egui::Ui, message: &str) -> Option<Action> {
-    ui.heading("🧚 Pixies");
+    ui.heading("✨ Pixies");
     ui.add_space(8.0);
-    ui.colored_label(ORIGINAL_COLOR, format!("Oups : {message}"));
+    ui.colored_label(ORIGINAL_COLOR, format!("Oops: {message}"));
     ui.add_space(12.0);
-    ui.button("Réessayer").clicked().then_some(Action::Submit)
+    ui.button("Retry").clicked().then_some(Action::Submit)
 }
 
-fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, model: &str) {
-    egui::Panel::bottom("footer").show_inside(ui, |ui| {
+/// Renders the results screen and returns the window height needed to show
+/// the whole content without scrolling.
+fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, model: &str) -> f32 {
+    let footer = egui::Panel::bottom("footer").show_inside(ui, |ui| {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let count = correction.faults.len();
-            let plural = if count > 1 { "s" } else { "" };
-            ui.weak(format!(
-                "{count} faute{plural} · {model} · Échap pour fermer"
-            ));
+            let plural = if count == 1 { "" } else { "s" };
+            ui.weak(format!("{count} mistake{plural} · {model} · Esc to close"));
         });
         ui.add_space(2.0);
     });
 
-    egui::CentralPanel::default().show_inside(ui, |ui| {
-        ScrollArea::vertical().show(ui, |ui| {
+    let inner = egui::CentralPanel::default().show_inside(ui, |ui| {
+        let output = ScrollArea::vertical().show(ui, |ui| {
             if correction.faults.is_empty() {
-                ui.heading("Aucune faute trouvée ✨");
-                ui.label("Ton texte est déjà impeccable.");
+                ui.heading("No mistakes found ✨");
+                ui.label("Your text is already flawless.");
                 return;
             }
             for fault in &correction.faults {
@@ -249,7 +297,7 @@ fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, m
             }
 
             ui.separator();
-            ui.heading("Version corrigée");
+            ui.heading("Corrected version");
             ui.add_space(4.0);
             // Read-only TextEdit keeps the text selectable for partial copying.
             ui.add(
@@ -258,13 +306,16 @@ fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, m
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if ui.button("📋 Copier").clicked() {
+                if ui.button("📋 Copy").clicked() {
                     *copied = clipboard::copy_to_clipboard(&correction.corrected_text).is_ok();
                 }
                 if *copied {
-                    ui.colored_label(CORRECTED_COLOR, "✔ copiée — Ctrl+V pour coller");
+                    ui.colored_label(CORRECTED_COLOR, "✔ copied — Ctrl+V to paste");
                 }
             });
         });
+        output.content_size.y
     });
+
+    inner.inner + footer.response.rect.height() + 40.0
 }

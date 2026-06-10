@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pixies
+Comment=Pixies overlay window (matches the pixies-overlay app_id for its icon)
+Exec=pixies
+Icon=pixies
+Terminal=false
+Categories=Utility;
+NoDisplay=true

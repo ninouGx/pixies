@@ -34,12 +34,18 @@ focused input area so you can paste your text right away.
 packaging/install.sh
 ```
 
-This installs the binary (`~/.cargo/bin/pixies`), the desktop entry and the
-fairy icon (used by KDE for the window/taskbar), and a KWin window rule that
-keeps the window **above others without stealing keyboard focus** — so after
-reading the corrections, `Ctrl+V` still goes straight to the app you were
-writing in. Note: since the window never grabs focus on its own, click it
-first if you want to use `Esc` to close it.
+This installs the binary (`~/.cargo/bin/pixies`), the desktop entries and the
+fairy icon (used by KDE for the window/taskbar), and a KWin window rule for
+the overlay flow. When launched with a text selection, the window uses the
+`pixies-overlay` app_id: the rule keeps it **above other windows and refuses
+it keyboard focus entirely**, so `Ctrl+V` goes straight to the app you were
+writing in. Close it with the Close button or the titlebar. Launched without
+a selection, it is a normal focusable window you can type into (`Esc`
+closes it).
+
+Focus stealing prevention cannot achieve this: a window launched through a
+global shortcut receives a valid xdg-activation token, so the compositor
+legitimately focuses it regardless of the prevention level.
 
 Binary only: `cargo install --path .`
 
@@ -82,8 +88,6 @@ System Settings → Shortcuts → Custom Shortcuts → Add a command:
 ## Development
 
 - `PIXIES_MOCK=1 pixies` shows a canned results screen (no config, no network)
-- `PIXIES_MOCK=1 scripts/sandbox-screenshot.sh /tmp/shot.png` runs the app in
-  a headless nested weston compositor and captures only that sandbox
 
 ## Credits
 

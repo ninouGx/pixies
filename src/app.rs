@@ -263,7 +263,16 @@ fn show_failure(ui: &mut egui::Ui, message: &str) -> Option<Action> {
     ui.add_space(8.0);
     ui.colored_label(ORIGINAL_COLOR, format!("Oops: {message}"));
     ui.add_space(12.0);
-    ui.button("Retry").clicked().then_some(Action::Submit)
+    let mut action = None;
+    ui.horizontal(|ui| {
+        if ui.button("Retry").clicked() {
+            action = Some(Action::Submit);
+        }
+        if ui.button("Close").clicked() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    });
+    action
 }
 
 /// Renders the results screen and returns the window height needed to show
@@ -274,7 +283,14 @@ fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, m
         ui.horizontal(|ui| {
             let count = correction.faults.len();
             let plural = if count == 1 { "" } else { "s" };
-            ui.weak(format!("{count} mistake{plural} · {model} · Esc to close"));
+            ui.weak(format!("{count} mistake{plural} · {model}"));
+            // The overlay window never has keyboard focus (KWin rule), so
+            // closing must be possible with the pointer alone.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Close").clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
         });
         ui.add_space(2.0);
     });

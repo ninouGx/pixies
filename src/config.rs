@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-pub const DEFAULT_MODEL: &str = "gemini-flash-latest";
+pub const DEFAULT_MODEL: &str = "gemini-3.1-flash-lite";
 
 #[derive(Deserialize)]
 pub struct Config {

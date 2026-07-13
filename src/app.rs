@@ -1,5 +1,6 @@
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Key, RichText, ScrollArea, TextEdit};
 
@@ -25,6 +26,8 @@ enum Phase {
     Ready {
         correction: Correction,
         copied: bool,
+        /// Wall-clock time the Gemini request took, shown in the footer.
+        elapsed: Duration,
     },
     Failed(String),
 }
@@ -39,7 +42,7 @@ pub struct PixiesApp {
     config: Option<Config>,
     input: String,
     phase: Phase,
-    pending: Option<Receiver<anyhow::Result<Correction>>>,
+    pending: Option<Receiver<(anyhow::Result<Correction>, Duration)>>,
     /// Phase the window is currently sized for. On the first frames the
     /// compositor may override the requested size, so the request is
     /// re-sent until it is observed applied (or attempts run out).
@@ -64,6 +67,7 @@ impl PixiesApp {
             app.phase = Phase::Ready {
                 correction: gemini::mock_correction(),
                 copied: false,
+                elapsed: Duration::ZERO,
             };
             return app;
         }
@@ -105,8 +109,9 @@ impl PixiesApp {
         let ctx = ctx.clone();
         let (sender, receiver) = channel();
         thread::spawn(move || {
+            let started = Instant::now();
             let result = gemini::correct_text(&api_key, &model, &text);
-            let _ = sender.send(result);
+            let _ = sender.send((result, started.elapsed()));
             ctx.request_repaint();
         });
         self.pending = Some(receiver);
@@ -118,12 +123,16 @@ impl PixiesApp {
             return;
         };
         match receiver.try_recv() {
-            Ok(Ok(correction)) => {
+            Ok((Ok(correction), elapsed)) => {
                 let copied = clipboard::copy_to_clipboard(&correction.corrected_text).is_ok();
-                self.phase = Phase::Ready { correction, copied };
+                self.phase = Phase::Ready {
+                    correction,
+                    copied,
+                    elapsed,
+                };
                 self.pending = None;
             }
-            Ok(Err(error)) => {
+            Ok((Err(error), _)) => {
                 self.phase = Phase::Failed(format!("{error:#}"));
                 self.pending = None;
             }
@@ -165,8 +174,12 @@ impl eframe::App for PixiesApp {
                 show_loading(ui);
                 None
             }
-            Phase::Ready { correction, copied } => {
-                desired_height = show_results(ui, correction, copied, &model);
+            Phase::Ready {
+                correction,
+                copied,
+                elapsed,
+            } => {
+                desired_height = show_results(ui, correction, copied, &model, *elapsed);
                 None
             }
             Phase::Failed(message) => {
@@ -277,13 +290,22 @@ fn show_failure(ui: &mut egui::Ui, message: &str) -> Option<Action> {
 
 /// Renders the results screen and returns the window height needed to show
 /// the whole content without scrolling.
-fn show_results(ui: &mut egui::Ui, correction: &Correction, copied: &mut bool, model: &str) -> f32 {
+fn show_results(
+    ui: &mut egui::Ui,
+    correction: &Correction,
+    copied: &mut bool,
+    model: &str,
+    elapsed: Duration,
+) -> f32 {
     let footer = egui::Panel::bottom("footer").show_inside(ui, |ui| {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             let count = correction.faults.len();
             let plural = if count == 1 { "" } else { "s" };
-            ui.weak(format!("{count} mistake{plural} · {model}"));
+            ui.weak(format!(
+                "{count} mistake{plural} · {model} · {:.1}s",
+                elapsed.as_secs_f32()
+            ));
             // The overlay window never has keyboard focus (KWin rule), so
             // closing must be possible with the pointer alone.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
